@@ -10,6 +10,7 @@
 
 | 想了解什么 | 从这里开始 |
 |---|---|
+| 从一次七星剑阵合击看状态转换 | [运行截图](#七星剑阵运行演示) · [分层状态机蓝图](#分层状态机蓝图) |
 | 打开工程、运行演示、测试各阶段 | [BossLab 操作手册](Tools/BossLab/README.md) |
 | 浏览完整状态机 | [交互状态图](Research/Step3/Boss全量分层状态机.html) · [SVG 全图](Research/Step3/Boss全量分层状态机.svg) · [设计说明](Research/Step3/README.md) |
 | 理解压力、学习和选招概率 | [战斗决策工程规格](Research/Step2/Engineering/战斗决策工程规格.md) · [交互概率检查器](Research/Step2/Engineering/概率检查器.html) |
@@ -38,11 +39,67 @@
 - **战斗资源与协同**：格挡耗气、破防后回气、坠地与悬吊破防分别计时，剑阵成员打断、单个脱阵槽位和支援请求。
 - **白盒演示**：Manny／Quinn 占位角色、通用动画、程序位移与攻击轨迹、移动靶标、阶段与资源测试按键。
 
-![UE 双 Boss 白盒运行画面](Documentation/影之刃零复刻项目档案_2026-11-13/图片/UE白盒运行截图.png)
+## 七星剑阵运行演示
+
+以下画面来自 UE 5.8.4 的 `L_BossLab` 关卡。按 `1` 进入 M1，观察大师兄与六名弟子如何围绕青色移动靶标归阵，再一起突刺。红色线框球和射线是白盒演示中的预警与攻击轨迹。
+
+| ① 远距归阵 · `F_RISE` | ② 红光前摇 · `M1_04_W` |
+|---|---|
+| ![弟子跃起归阵，大师兄与弟子围住移动靶标](Documentation/Screenshots/m1-regroup.png) | ![多向合围突刺前摇，大师兄身上出现红色预警](Documentation/Screenshots/m1-windup.png) |
+
+**③ 多向合围突刺 · `M1_04_B1`**　首拍到达时，七人从不同方向向靶标突刺。有效窗口结束后进入 `M1_04_R` 收势。
+
+![七星剑阵合击，红色攻击轨迹汇聚到青色靶标](Documentation/Screenshots/m1-strike.png)
+
+<details>
+<summary>对照 M3 双 Boss 阶段</summary>
+
+按 `3` 进入 M3。红衣剑客加入战斗，大师兄仍可使用 M2 招式。图中大师兄拉开距离，红色轨迹指向靶标。
+
+![M3 双 Boss 同场，大师兄与红衣剑客面向移动靶标](Documentation/Screenshots/m3-duo.png)
+
+[查看早期白盒运行截图](Documentation/影之刃零复刻项目档案_2026-11-13/图片/UE白盒运行截图.png)
+
+</details>
+
+## 分层状态机蓝图
+
+**EventGraph 全景**　左上角是 `BeginPlay` 和 `Tick` 入口，右侧从左到右依次展开 20 个分区，底部是跨区连线。点击预览图可打开[高清全图（31,680 × 19,520 像素，约 31 MiB）](Documentation/Screenshots/hfsm-overview.png)，下载后可放大查看节点与连线。
+
+[![UE 主蓝图 EventGraph 全景，包含事件入口、分区索引、349 个状态和 756 条关系](Documentation/Screenshots/hfsm-overview-preview.png)](Documentation/Screenshots/hfsm-overview.png)
+
+**局部示例 · 七星剑阵**
+
+打开 [BP_BossEncounter_Final](Content/BossLab/Blueprints/BP_BossEncounter_Final.uasset) 的 **EventGraph**，按 `Ctrl + F` 搜索 `M1_04_W` 或 `T0256`，即可定位到第 13 区。左栏按前摇、突刺、收势排列状态，右栏列出转换编号、起终点和条件。粉线传递状态 ID，白线表示蓝图登记这些关系的执行顺序。
+
+![第 13 区的多向合围突刺，左侧为三个状态，右侧为 T0255 至 T0257 的转换条件](Documentation/Screenshots/hfsm-m1-04.png)
+
+| 转换 | 触发条件 | 进入的状态 |
+|---|---|---|
+| `T0255` | 已完成归阵，选中 M1-04 | `M1_04_W` 红光前摇 |
+| `T0256` | 首拍预约时刻到达 | `M1_04_B1` 合围突刺 |
+| `T0257` | 末拍有效窗口结束 | `M1_04_R` 收势 |
+
+<details>
+<summary>查看 20 个分区的索引、战斗入口和每帧执行流程</summary>
+
+**分区索引**　每行末尾给出一个可以在蓝图中搜索的状态 ID。研究七星剑阵时，可以先看第 09 区的归阵和参阵名单，再看第 13 区的招式。
+
+![EventGraph 分区阅读索引，列出 20 个分区及入口状态 ID](Documentation/Screenshots/hfsm-index.png)
+
+**战斗入口**　第 01 区从 `B_ENTRY` 进入 `B_INIT`，初始化完成后进入 `B_M1`，再转入固定开场。
+
+![战斗生命周期从入口、初始化到 M1 和固定开场的转换](Documentation/Screenshots/hfsm-entry.png)
+
+**每帧执行**　`Event Tick` 先调用 `ReadControls`。战斗未暂停时，`TickEncounter` 接收帧间隔并推进战斗。上图的 `Guard` 是设计说明，实际判断和推进由蓝图函数执行。
+
+![Event Tick 读取输入、检查暂停状态并调用 TickEncounter](Documentation/Screenshots/hfsm-tick.png)
+
+</details>
 
 ## 如何运行
 
-1. 使用 **UE 5.8.4** 打开根目录的 [我的项目.uproject](我的项目.uproject)。工程声明的引擎关联为 5.8，开发与验证使用 5.8.4。
+1. 使用 **UE 5.8.4** 打开根目录的 [PBZChiefDiscipleHSM.uproject](PBZChiefDiscipleHSM.uproject)。为符合 UE 的 20 字符限制，工程名省去了仓库名中的两个连字符。
 2. 打开关卡 `/Game/BossLab/Maps/L_BossLab`。
 3. 按 **Play**，点击游戏画面取得键盘焦点，即可观察自主出招。无需创建或操作主角。
 
@@ -56,7 +113,7 @@
 | `K` / `J` | 击杀红衣／大师兄，测试不同终局分支 |
 | `R` / `Space` / `Esc` | 重置／暂停战斗逻辑／结束 PIE |
 
-主蓝图为 `/Game/BossLab/Blueprints/BP_BossEncounter_Final`。打开 **EventGraph** 可查看单页状态总览；详细运行函数、参数和动画接口见 [BossLab 操作手册](Tools/BossLab/README.md)。
+详细运行函数、参数和动画接口见 [BossLab 操作手册](Tools/BossLab/README.md)。
 
 **运行已有蓝图不需要 MCP 在线。** MCP 和 Python 用于编辑器期制作、修改与验证；Play 时执行原生 Blueprint 字节码。
 
@@ -70,6 +127,7 @@
 | [Content/](Content/) | UE 实际使用的关卡、蓝图、角色、材质等资产，以及编辑器启动 Python 脚本 |
 | [Research/](Research/) | 从原作调研到规则、公式、模拟和状态图的设计材料 |
 | [Tools/](Tools/) | MCP 桥接、蓝图／场景生成、验证和文档整理工具 |
+| [Documentation/Screenshots/](Documentation/Screenshots/) | README 中的 UE 运行画面与分层状态机蓝图截图 |
 | [Documentation/](Documentation/) | 完整项目档案、原始对话、原始提示词、复盘与通用流程 |
 | `Saved/` | 本地运行日志、截图、备份及构建／测试报告；被 `.gitignore` 忽略，克隆后不保证存在 |
 | `Intermediate/` | UE 自动生成的中间文件；被 Git 忽略，不作为源码维护 |
@@ -118,7 +176,7 @@
 | [check_runtime_api.py](Tools/UnrealMCP/check_runtime_api.py) | 探测本机 UE 运行／编辑 API 能力 |
 | [Tools/BossLab/](Tools/BossLab/) | Boss 白盒的构建、测试与归档工具 |
 | [bp_dsl.py](Tools/BossLab/bp_dsl.py) | 蓝图节点和引脚的生成辅助层；不是游戏运行时依赖 |
-| [build_runtime.py](Tools/BossLab/build_runtime.py) | 生成 Boss 运行蓝图、单页状态总览和命名动画接口 |
+| [build_runtime.py](Tools/BossLab/build_runtime.py) | 生成 Boss 运行蓝图、单页状态总览和命名动画接口。当前的分区排版保存在蓝图资产中，重新生成会恢复脚本默认布局 |
 | [build_scene.py](Tools/BossLab/build_scene.py) | 创建测试场景、占位角色、靶标、相机并绑定蓝图实例 |
 | [verify_runtime.py](Tools/BossLab/verify_runtime.py) | 在 PIE 中直接调用蓝图函数，检查阶段、概率、资源、连段与结局 |
 | [verify_learning.py](Tools/BossLab/verify_learning.py) | 在 PIE 中检查历史学习、样本归档与剑阵顺序 |
@@ -174,7 +232,7 @@
 工程移动到本 Git 仓库后，**MCP 客户端原有配置不会自动跟随文件夹移动**：
 
 - 将服务 `args` 中的 `server.py` 路径更新为新仓库下的 `Tools/UnrealMCP/server.py`。
-- 将 `--project` 更新为包含 `我的项目.uproject` 的新仓库根目录；不要填 `.git` 目录。
+- 将 `--project` 更新为包含 `PBZChiefDiscipleHSM.uproject` 的新仓库根目录；不要填 `.git` 目录。
 - Python 解释器和 `--engine` 指向本机实际 UE 安装位置；只有引擎位置变化才需相应调整。
 - 打开新位置的工程，确认 `Content/Python/init_unreal.py` 已执行，再用 `unreal_status` 检查返回的 `project_root`。
 
